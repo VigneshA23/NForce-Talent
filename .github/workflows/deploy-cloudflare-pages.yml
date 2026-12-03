@@ -25,6 +25,8 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+      FEEDBACK_FROM_ADDRESS: ${{ secrets.FEEDBACK_FROM_ADDRESS }}
 
     steps:
       - name: Check out repository
@@ -103,7 +105,7 @@ jobs:
           ' dist/server/wrangler.json > dist/server/wrangler.tmp
           mv dist/server/wrangler.tmp dist/server/wrangler.json
 
-          PAGE_CONFIG="$(jq -n --arg databaseId "$D1_DATABASE_ID" '{
+          PAGE_CONFIG="$(jq -n --arg databaseId "$D1_DATABASE_ID" --arg brevoKey "$BREVO_API_KEY" --arg feedbackFrom "$FEEDBACK_FROM_ADDRESS" '{
             deployment_configs: {
               production: {
                 compatibility_date: "2026-11-26",
@@ -113,7 +115,10 @@ jobs:
                   FEEDBACK_DELIVERY_ENABLED: {type: "plain_text", value: "false"},
                   FEEDBACK_FROM_NAME: {type: "plain_text", value: "NForce Talent"},
                   PUBLIC_FEEDBACK_URL: {type: "plain_text", value: "https://nforce-talent.pages.dev"}
-                }
+                } + (if $brevoKey != "" and $feedbackFrom != "" then {
+                  BREVO_API_KEY: {type: "secret_text", value: $brevoKey},
+                  FEEDBACK_FROM_ADDRESS: {type: "plain_text", value: $feedbackFrom}
+                } else {} end)
               },
               preview: {
                 compatibility_date: "2026-11-26",
@@ -123,7 +128,10 @@ jobs:
                   FEEDBACK_DELIVERY_ENABLED: {type: "plain_text", value: "false"},
                   FEEDBACK_FROM_NAME: {type: "plain_text", value: "NForce Talent"},
                   PUBLIC_FEEDBACK_URL: {type: "plain_text", value: "https://nforce-talent.pages.dev"}
-                }
+                } + (if $brevoKey != "" and $feedbackFrom != "" then {
+                  BREVO_API_KEY: {type: "secret_text", value: $brevoKey},
+                  FEEDBACK_FROM_ADDRESS: {type: "plain_text", value: $feedbackFrom}
+                } else {} end)
               }
             }
           }')"
