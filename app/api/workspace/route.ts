@@ -87,6 +87,7 @@ else if(body.action==='member'){
  if(m.role!=='hr')throw new Error('FORBIDDEN');
  const v=z.object({name:str,email:z.string().email(),role:z.enum(['admin','hr'])}).parse(body),email=v.email.toLowerCase();
  if(await d.prepare('SELECT id FROM members WHERE lower(email)=?').bind(email).first())throw new Error('A user with this email already exists.');
+ if(!feedbackEmailState().providerConfigured)throw new Error('Account email delivery is not configured. Ask the system administrator to connect the approved company sender.');
  const temporaryPassword=secretToken().slice(0,24),expiresAt=Date.now()+86400000,passwordHash=await hashPassword(temporaryPassword),recoveryHash=digest(secretToken());
  await d.batch([
   d.prepare('INSERT INTO members(id,email,name,role,person_id,active) VALUES(?,?,?,?,NULL,1)').bind(uuid,email,v.name,v.role),

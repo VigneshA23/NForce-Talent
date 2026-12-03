@@ -3,7 +3,7 @@ import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {platformMember,session,db,event} from '@/lib/workspace';
 import {COOKIE,portalSession,createPortalSession,sessionCookie} from '@/lib/portal-auth';
 import {hashPassword,verifyPassword,validatePassword,secretToken,digest} from '@/lib/passwords';
-import {sendPortalAccessEmail} from '@/lib/brevo';
+import {feedbackEmailState,sendPortalAccessEmail} from '@/lib/brevo';
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
 const reply=(body:unknown,status=200,cookie?:string)=>Response.json(body,{status,headers:{...headers,...(cookie?{'Set-Cookie':cookie}:{})}});
@@ -39,6 +39,7 @@ export async function POST(request:Request){try{
   }else{
    actor=await session();if(actor.role!=='hr')return reply({error:'Access denied.'},403);
    target=await d.prepare("SELECT * FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(typeof b.memberId==='string'?b.memberId:'').first<any>();if(!target)return reply({error:'Select an active HR Administrator or Administrator.'},400);
+   if(!feedbackEmailState().providerConfigured)return reply({error:'Account email delivery is not configured. Ask the system administrator to connect the approved company sender.'},400);
   }
   const temporaryPassword=secretToken().slice(0,24),passwordHash=await hashPassword(temporaryPassword),recoveryHash=digest(secretToken());
   const statement=b.action==='bootstrapTemp'?
