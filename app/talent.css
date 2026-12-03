@@ -17,3 +17,4 @@
 .official-decision.on-hold{background:#eef5fb;border-color:#d3e3f0;color:#476a8d}.official-decision.on-hold>span{background:#dae8f4}
 .official-decision.withdrawn{background:#f3f1f2;border-color:#dfd9dc;color:#685d62}.official-decision.withdrawn>span{background:#e7e2e4}
 @media(max-width:760px){.opportunity-head{grid-template-columns:auto 1fr}.opportunity-head>.official-decision{margin-left:49px;min-width:0}}
+.talent-pagination{display:flex;align-items:center;gap:10px}.talent-pagination button{border:1px solid #e2d7db;border-radius:8px;background:#fff;padding:7px 10px;color:#654e57;font-size:11px;font-weight:650}.talent-pagination button:disabled{opacity:.42;cursor:not-allowed}@media(max-width:760px){.talent-pagination{width:100%;justify-content:space-between}}
