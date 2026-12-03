@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { db,session,errorResponse,canWrite,ownRequirement,ownPerson,ownApplication,event } from '@/lib/workspace';
 import { sampleRows } from '@/lib/seed';
-import {feedbackEmailState} from '@/lib/brevo';
+import {feedbackEmailState,sendPortalAccessEmail} from '@/lib/brevo';
+import {digest,hashPassword,secretToken} from '@/lib/passwords';
 export const dynamic='force-dynamic';
 const str=z.string().trim().min(1).max(250);const notes=z.string().trim().max(16000);const id=z.string().min(1).max(100);const at=z.string().datetime();
 export async function GET(){try{const m=await session(),d=db();const tables=['people','requirements','applications','interviews','tasks','activity','members','submissions','feedback_requests'];const result=await d.batch(tables.map(t=>d.prepare(`SELECT * FROM ${t}`)));const data:any={};tables.forEach((t,i)=>data[t]=result[i].results);
@@ -82,6 +83,19 @@ else if(body.action==='memberDelete'){
 if(m.role!=='hr')throw new Error('FORBIDDEN');const v=z.object({id}).parse(body);if(v.id===m.id)throw new Error('You cannot delete the account you are currently using.');const target=await d.prepare("SELECT id,name,role,active FROM members WHERE id=? AND role IN ('hr','admin')").bind(v.id).first<any>();if(!target)throw new Error('Portal account not found.');if(target.role==='hr'&&target.active){const remaining=await d.prepare("SELECT COUNT(*) AS count FROM members WHERE role='hr' AND active=1 AND id<>?").bind(v.id).first<any>();if(!Number(remaining?.count||0))throw new Error('Keep at least one active HR Administrator.');}
 await d.batch([event(m,`Permanently deleted portal account: ${target.name}`,v.id),d.prepare('DELETE FROM portal_sessions WHERE member_id=?').bind(v.id),d.prepare('DELETE FROM password_resets WHERE member_id=?').bind(v.id),d.prepare('DELETE FROM portal_credentials WHERE member_id=?').bind(v.id),d.prepare('DELETE FROM members WHERE id=?').bind(v.id)]);return Response.json({ok:true,id:v.id});
 }
-else if(body.action==='member'){if(m.role!=='hr')throw new Error('FORBIDDEN');const v=z.object({name:str,email:z.string().email(),role:z.enum(['admin','hr'])}).parse(body);if(await d.prepare('SELECT id FROM members WHERE lower(email)=?').bind(v.email.toLowerCase()).first())throw new Error('A user with this email already exists.');await d.batch([d.prepare('INSERT INTO members(id,email,name,role,person_id,active) VALUES(?,?,?,?,NULL,1)').bind(uuid,v.email.toLowerCase(),v.name,v.role),event(m,'Added approved portal member',uuid)]);}
+else if(body.action==='member'){
+ if(m.role!=='hr')throw new Error('FORBIDDEN');
+ const v=z.object({name:str,email:z.string().email(),role:z.enum(['admin','hr'])}).parse(body),email=v.email.toLowerCase();
+ if(await d.prepare('SELECT id FROM members WHERE lower(email)=?').bind(email).first())throw new Error('A user with this email already exists.');
+ const temporaryPassword=secretToken().slice(0,24),expiresAt=Date.now()+86400000,passwordHash=await hashPassword(temporaryPassword),recoveryHash=digest(secretToken());
+ await d.batch([
+  d.prepare('INSERT INTO members(id,email,name,role,person_id,active) VALUES(?,?,?,?,NULL,1)').bind(uuid,email,v.name,v.role),
+  d.prepare('INSERT INTO portal_credentials(member_id,password_hash,recovery_hash,version,updated_at,temporary,temporary_expires_at) VALUES(?,?,?,1,?,1,?)').bind(uuid,passwordHash,recoveryHash,Date.now(),expiresAt),
+  event(m,'Created portal account and prepared temporary access email',uuid),
+ ]);
+ try{await sendPortalAccessEmail({name:v.name,email,temporaryPassword,signInUrl:new URL(request.url).origin,expiresAt})}
+ catch(error){await d.batch([d.prepare('DELETE FROM portal_credentials WHERE member_id=?').bind(uuid),d.prepare('DELETE FROM activity WHERE entity_id=?').bind(uuid),d.prepare('DELETE FROM members WHERE id=?').bind(uuid)]);throw error}
+ return Response.json({ok:true,id:uuid,emailSent:true,recipient:email});
+}
 else throw new Error('Unsupported action');return Response.json({ok:true,id:uuid});
 }catch(e){if(e instanceof z.ZodError)return Response.json({error:e.issues.map(i=>`${i.path.join('.')}: ${i.message}`).join('; ')},{status:400});return errorResponse(e)}}

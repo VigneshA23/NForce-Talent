@@ -3,6 +3,7 @@ import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {platformMember,session,db,event} from '@/lib/workspace';
 import {COOKIE,portalSession,createPortalSession,sessionCookie} from '@/lib/portal-auth';
 import {hashPassword,verifyPassword,validatePassword,secretToken,digest} from '@/lib/passwords';
+import {sendPortalAccessEmail} from '@/lib/brevo';
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
 const reply=(body:unknown,status=200,cookie?:string)=>Response.json(body,{status,headers:{...headers,...(cookie?{'Set-Cookie':cookie}:{})}});
@@ -43,7 +44,18 @@ export async function POST(request:Request){try{
   const statement=b.action==='bootstrapTemp'?
     d.prepare('INSERT OR IGNORE INTO portal_credentials(member_id,password_hash,recovery_hash,version,updated_at,temporary,temporary_expires_at) VALUES(?,?,?,1,?,1,?)').bind(target.id,passwordHash,recoveryHash,now,now+86400000):
     d.prepare('INSERT INTO portal_credentials(member_id,password_hash,recovery_hash,version,updated_at,temporary,temporary_expires_at) VALUES(?,?,?,1,?,1,?) ON CONFLICT(member_id) DO UPDATE SET password_hash=excluded.password_hash,recovery_hash=excluded.recovery_hash,version=portal_credentials.version+1,updated_at=excluded.updated_at,temporary=1,temporary_expires_at=excluded.temporary_expires_at').bind(target.id,passwordHash,recoveryHash,now,now+86400000);
+  const previous=b.action==='issueTemp'?await d.prepare('SELECT * FROM portal_credentials WHERE member_id=?').bind(target.id).first<any>():null;
   const result=await statement.run();if(!result.meta.changes)return reply({error:'Access was already provisioned. Sign in or contact HR.'},409);
+  if(b.action==='issueTemp'){
+   try{await sendPortalAccessEmail({name:target.name,email:target.email,temporaryPassword,signInUrl:new URL(request.url).origin,expiresAt:now+86400000})}
+   catch(error){
+    if(previous)await d.prepare('UPDATE portal_credentials SET password_hash=?,recovery_hash=?,version=?,updated_at=?,temporary=?,temporary_expires_at=? WHERE member_id=?').bind(previous.password_hash,previous.recovery_hash,previous.version,previous.updated_at,previous.temporary,previous.temporary_expires_at,target.id).run();
+    else await d.prepare('DELETE FROM portal_credentials WHERE member_id=?').bind(target.id).run();
+    const message=error instanceof Error?error.message:'The temporary access email could not be delivered.';return reply({error:message},503);
+   }
+   await d.batch([d.prepare('DELETE FROM portal_sessions WHERE member_id=?').bind(target.id),d.prepare('DELETE FROM password_resets WHERE member_id=?').bind(target.id),event(actor,'Emailed temporary portal access',target.id)]);
+   return reply({ok:true,emailSent:true,recipient:target.email,expiresIn:86400});
+  }
   await d.batch([d.prepare('DELETE FROM portal_sessions WHERE member_id=?').bind(target.id),d.prepare('DELETE FROM password_resets WHERE member_id=?').bind(target.id),event(actor,'Issued temporary portal password',target.id)]);
   return reply({temporaryPassword,expiresIn:86400});
  }
