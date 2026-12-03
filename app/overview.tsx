@@ -27,7 +27,7 @@ export default function Overview({data,canWrite,onNavigate,onOpen,onComplete}:{d
  const pmap=Object.fromEntries(data.people.map((p:Row)=>[p.id,p])),rmap=Object.fromEntries(data.requirements.map((r:Row)=>[r.id,r])),amap=Object.fromEntries(data.applications.map((a:Row)=>[a.id,a]));
  const detail=(i:Row)=>{const a=amap[i.application_id];return {person:pmap[a?.person_id],req:rmap[a?.requirement_id]}};
  const hour=Number(date(today,{hour:'numeric',hourCycle:'h23'}));
- const attentionCount=s.needsFeedback.length+s.attendanceMissing.length+s.overdue.length;
+ const attentionCount=s.needsFeedback.length+s.attendanceMissing.length;
  const openPositions=s.openRequirements.reduce((n:number,r:Row)=>n+r.openings,0);
  const cards=[
   {label:'Open requirements',value:s.openRequirements.length,note:`${openPositions} open position${openPositions===1?'':'s'}`,Icon:BriefcaseBusiness,tone:'wine',action:()=>onNavigate('Requirements','Open')},
@@ -43,14 +43,13 @@ export default function Overview({data,canWrite,onNavigate,onOpen,onComplete}:{d
     <p>Here is what needs attention across talent, requirements, and interviews today.</p>
     <div className="overview-actions">
      {canWrite&&<><button className="btn primary" onClick={()=>onOpen('interview')}><Plus size={17}/>Schedule interview</button><button className="btn overview-secondary" onClick={()=>onOpen('requirement')}><BriefcaseBusiness size={17}/>New requirement</button></>}
-     <button className="overview-text-link" onClick={()=>onNavigate('Follow-ups')}>Review follow-ups <ArrowUpRight size={17}/></button>
     </div>
    </div>
    <div className="overview-hero-side">
     <div className="overview-date-card"><CalendarDays size={21}/><div><span>{date(today,{weekday:'long'})}</span><b>{date(today,{month:'long',day:'numeric',year:'numeric'})}</b><small>India Standard Time</small></div></div>
     <div className={`overview-focus ${attentionCount?'has-attention':''}`}>
      <span>{attentionCount?<AlertCircle size={18}/>:<Check size={18}/>}</span>
-     <div><small>TODAY&apos;S FOCUS</small><b>{attentionCount?`${attentionCount} item${attentionCount===1?'':'s'} need attention`:'Everything is on track'}</b><p>{attentionCount?'Feedback, attendance, or overdue follow-ups.':'No overdue work or missing updates.'}</p></div>
+     <div><small>TODAY&apos;S FOCUS</small><b>{attentionCount?`${attentionCount} item${attentionCount===1?'':'s'} need attention`:'Everything is on track'}</b><p>{attentionCount?'Feedback or attendance needs review.':'No missing interview updates.'}</p></div>
     </div>
    </div>
   </section>
@@ -96,11 +95,6 @@ export default function Overview({data,canWrite,onNavigate,onOpen,onComplete}:{d
     </button>)}</div>:<OverviewEmpty Icon={Users} title="No employees marked available" text="Availability updates from the Talent directory will appear here."/>}
    </section>
 
-   <section className="overview-panel">
-    <OverviewHeading eyebrow="FOLLOW-THROUGH" title="Follow-ups" description={s.overdue.length?`${s.overdue.length} overdue · ordered by due date`:'Open tasks ordered by due date.'} action="View all" onClick={()=>onNavigate('Follow-ups')}/>
-    {s.followUps.length?<div className="overview-rows compact">{s.followUps.slice(0,4).map((t:Row)=>{const overdue=new Date(t.due).getTime()<now;return <div className="overview-task" key={t.id}><button className="overview-check" aria-label={`Mark ${t.title} complete`} onClick={()=>onComplete(t.id)}><Check size={16}/></button><span className="overview-row-copy"><b>{t.title}</b><span className={overdue?'overview-overdue':''}>{overdue?'Overdue · ':''}{date(t.due,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})} IST</span></span></div>})}</div>:<OverviewEmpty Icon={ClipboardCheck} title="No open follow-ups" text="Add a follow-up when an action needs an owner and due date."/>}
-    {canWrite&&<button className="overview-panel-footer" onClick={()=>onOpen('task')}><Plus size={16}/>Add follow-up</button>}
-   </section>
   </div>
  </div>;
 }
