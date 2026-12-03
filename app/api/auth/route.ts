@@ -1,5 +1,6 @@
 import {cookies} from 'next/headers';
-import {session,db,event} from '@/lib/workspace';
+import {getChatGPTUser} from '@/app/chatgpt-auth';
+import {platformMember,session,db,event} from '@/lib/workspace';
 import {COOKIE,portalSession,createPortalSession,sessionCookie} from '@/lib/portal-auth';
 import {hashPassword,verifyPassword,validatePassword,secretToken,digest} from '@/lib/passwords';
 export const dynamic='force-dynamic';
@@ -7,28 +8,41 @@ const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Con
 const reply=(body:unknown,status=200,cookie?:string)=>Response.json(body,{status,headers:{...headers,...(cookie?{'Set-Cookie':cookie}:{})}});
 const invalid=()=>reply({error:'Unable to sign in. Check your details or contact your HR Administrator.'},401);
 // Work is performed for incorrect passwords and nonmatching emails too.
-const dummy='pbkdf2:sha256:310000:00000000000000000000000000000000:'+('00'.repeat(32));
+const dummy='scrypt:16384:8:5:00000000000000000000000000000000:'+('00'.repeat(32));
 export async function GET(){
  try{const m=await session();return reply({email:m.email,name:m.name,configured:true,authenticated:true,canBootstrap:false})}catch{}
- return reply({email:'',configured:true,authenticated:false,canBootstrap:false});
+ const identity=await getChatGPTUser();if(!identity)return reply({email:'',configured:true,authenticated:false,canBootstrap:false});
+ let canBootstrap=false;try{const m=await platformMember(),owner=await db().prepare("SELECT value FROM settings WHERE key='initial_owner'").first<{value:string}>(),c=await db().prepare('SELECT member_id FROM portal_credentials WHERE member_id=?').bind(m.id).first();canBootstrap=owner?.value===m.id&&m.role==='hr'&&!c}catch{}
+ return reply({email:'',configured:true,authenticated:false,canBootstrap});
 }
-export async function POST(request:Request){let stage='request';try{
+export async function POST(request:Request){try{
  if(request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('sec-fetch-site')==='cross-site')return reply({error:'Refresh the page and try again.'},403);
  if(!request.headers.get('content-type')?.startsWith('application/json'))return reply({error:'Unsupported request.'},415);
  const raw=await request.text();if(raw.length>8192)return reply({error:'Request too large.'},413);let b:any;try{b=JSON.parse(raw)}catch{return reply({error:'Invalid request.'},400)}
- stage='database-binding';const d=db(),now=Date.now();
+ const identity=await getChatGPTUser();
+ const d=db(),now=Date.now();
  if(b.action==='logout'){const t=(await cookies()).get(COOKIE)?.value;if(t)await d.prepare('DELETE FROM portal_sessions WHERE token_hash=?').bind(digest(t)).run();return reply({ok:true},200,sessionCookie(''))}
  const email=typeof b.email==='string'?b.email.trim().toLowerCase().slice(0,254):'';
- const m=['issueTemp','issueReset'].includes(b.action)?await session():await d.prepare("SELECT * FROM members WHERE lower(email)=? AND active=1 AND role IN ('hr','admin')").bind(email).first<any>()||{id:'unknown:'+digest(email),email,role:''};
- if(!['login','setup','recover','reset','issueReset','issueTemp'].includes(b.action))return reply({error:'Unsupported request.'},400);
+ const m=b.action==='bootstrapTemp'?await platformMember():['issueTemp','issueReset'].includes(b.action)?await session():await d.prepare("SELECT * FROM members WHERE lower(email)=? AND active=1 AND role IN ('hr','admin')").bind(email).first<any>()||{id:'unknown:'+digest(email),email,role:''};
+ if(!['login','setup','recover','reset','issueReset','issueTemp','bootstrapTemp'].includes(b.action))return reply({error:'Unsupported request.'},400);
  const key=`${m.id}:${['issueReset','issueTemp','bootstrapTemp'].includes(b.action)?'admin':'password'}`;
- stage='rate-write';await d.prepare('INSERT INTO auth_limits(key,count,window_start) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start<? THEN 1 ELSE count+1 END,window_start=CASE WHEN window_start<? THEN ? ELSE window_start END').bind(key,now,now-900000,now-900000,now).run();
- stage='rate-read';const rate=await d.prepare('SELECT count FROM auth_limits WHERE key=?').bind(key).first<{count:number}>();if((rate?.count||0)>10)return reply({error:'Too many attempts. Please wait 15 minutes before trying again.'},429);
- if(b.action==='issueTemp'){
-  const actor=await session();if(actor.role!=='hr')return reply({error:'Access denied.'},403);
-  const target=await d.prepare("SELECT * FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(typeof b.memberId==='string'?b.memberId:'').first<any>();if(!target)return reply({error:'Select an active HR Administrator or Administrator.'},400);
+ await d.prepare('INSERT INTO auth_limits(key,count,window_start) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window_start<? THEN 1 ELSE count+1 END,window_start=CASE WHEN window_start<? THEN ? ELSE window_start END').bind(key,now,now-900000,now-900000,now).run();
+ const rate=await d.prepare('SELECT count FROM auth_limits WHERE key=?').bind(key).first<{count:number}>();if((rate?.count||0)>10)return reply({error:'Too many attempts. Please wait 15 minutes before trying again.'},429);
+ if(b.action==='issueTemp'||b.action==='bootstrapTemp'){
+  let actor=m,target=m;
+  if(b.action==='bootstrapTemp'){
+   if(!identity)return reply({error:'Private Site verification is required only for first-account initialization.'},401);
+   const owner=await d.prepare("SELECT value FROM settings WHERE key='initial_owner'").first<{value:string}>();
+   const exists=await d.prepare('SELECT member_id FROM portal_credentials WHERE member_id=?').bind(m.id).first();
+   if(owner?.value!==m.id||m.role!=='hr'||exists)return reply({error:'Access denied.'},403);
+  }else{
+   actor=await session();if(actor.role!=='hr')return reply({error:'Access denied.'},403);
+   target=await d.prepare("SELECT * FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(typeof b.memberId==='string'?b.memberId:'').first<any>();if(!target)return reply({error:'Select an active HR Administrator or Administrator.'},400);
+  }
   const temporaryPassword=secretToken().slice(0,24),passwordHash=await hashPassword(temporaryPassword),recoveryHash=digest(secretToken());
-  const statement=d.prepare('INSERT INTO portal_credentials(member_id,password_hash,recovery_hash,version,updated_at,temporary,temporary_expires_at) VALUES(?,?,?,1,?,1,?) ON CONFLICT(member_id) DO UPDATE SET password_hash=excluded.password_hash,recovery_hash=excluded.recovery_hash,version=portal_credentials.version+1,updated_at=excluded.updated_at,temporary=1,temporary_expires_at=excluded.temporary_expires_at').bind(target.id,passwordHash,recoveryHash,now,now+86400000);
+  const statement=b.action==='bootstrapTemp'?
+    d.prepare('INSERT OR IGNORE INTO portal_credentials(member_id,password_hash,recovery_hash,version,updated_at,temporary,temporary_expires_at) VALUES(?,?,?,1,?,1,?)').bind(target.id,passwordHash,recoveryHash,now,now+86400000):
+    d.prepare('INSERT INTO portal_credentials(member_id,password_hash,recovery_hash,version,updated_at,temporary,temporary_expires_at) VALUES(?,?,?,1,?,1,?) ON CONFLICT(member_id) DO UPDATE SET password_hash=excluded.password_hash,recovery_hash=excluded.recovery_hash,version=portal_credentials.version+1,updated_at=excluded.updated_at,temporary=1,temporary_expires_at=excluded.temporary_expires_at').bind(target.id,passwordHash,recoveryHash,now,now+86400000);
   const result=await statement.run();if(!result.meta.changes)return reply({error:'Access was already provisioned. Sign in or contact HR.'},409);
   await d.batch([d.prepare('DELETE FROM portal_sessions WHERE member_id=?').bind(target.id),d.prepare('DELETE FROM password_resets WHERE member_id=?').bind(target.id),event(actor,'Issued temporary portal password',target.id)]);
   return reply({temporaryPassword,expiresIn:86400});
@@ -38,17 +52,17 @@ export async function POST(request:Request){let stage='request';try{
   const target=typeof b.memberId==='string'?await d.prepare("SELECT id FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(b.memberId).first<{id:string}>():null;if(!target)return reply({error:'Select an active HR Administrator or Administrator.'},400);
   const token=secretToken();await d.batch([d.prepare('DELETE FROM password_resets WHERE member_id=? OR expires_at<?').bind(target.id,now),d.prepare('INSERT INTO password_resets(token_hash,member_id,expires_at) VALUES(?,?,?)').bind(digest(token),target.id,now+900000),event(actor,'Issued password reset link',target.id)]);return reply({token,expiresIn:900});
  }
- stage='credential-read';const c=await d.prepare('SELECT * FROM portal_credentials WHERE member_id=?').bind(m.id).first<any>();
+ const c=await d.prepare('SELECT * FROM portal_credentials WHERE member_id=?').bind(m.id).first<any>();
  if(b.action==='login'){
   const pw=typeof b.password==='string'&&b.password.length<=512?b.password:'';
-  stage='password';const matches=await verifyPassword(pw,c?.password_hash||dummy);
+  const matches=await verifyPassword(pw,c?.password_hash||dummy);
   if(!c||!matches||typeof b.email!=='string'||b.email.trim().toLowerCase()!==m.email.toLowerCase())return invalid();
   if(c.temporary){
    if(!c.temporary_expires_at||c.temporary_expires_at<=now)return invalid();
    const challenge=secretToken();await d.batch([d.prepare('DELETE FROM password_resets WHERE member_id=?').bind(m.id),d.prepare('INSERT INTO password_resets(token_hash,member_id,expires_at) VALUES(?,?,?)').bind(digest(challenge),m.id,now+600000),d.prepare('DELETE FROM auth_limits WHERE key=?').bind(key)]);
    return reply({ok:true,mustChangePassword:true,token:challenge},200,sessionCookie(''));
   }
-  stage='session';const token=await createPortalSession(m.id,m.id,c.version,b.remember===true);await d.batch([d.prepare('DELETE FROM auth_limits WHERE key=?').bind(key),d.prepare('UPDATE members SET last_login_at=? WHERE id=?').bind(now,m.id)]);return reply({ok:true},200,sessionCookie(token,b.remember===true));
+  const token=await createPortalSession(m.id,`portal:${m.id}`,c.version,b.remember===true);await d.batch([d.prepare('DELETE FROM auth_limits WHERE key=?').bind(key),d.prepare('UPDATE members SET last_login_at=? WHERE id=?').bind(now,m.id)]);return reply({ok:true},200,sessionCookie(token,b.remember===true));
  }
  validatePassword(b.password);
  if(typeof b.email!=='string'||b.email.trim().toLowerCase()!==m.email.toLowerCase())return invalid();
