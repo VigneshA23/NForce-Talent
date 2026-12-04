@@ -27,6 +27,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
       FEEDBACK_FROM_ADDRESS: ${{ secrets.FEEDBACK_FROM_ADDRESS }}
+      HR_BOOTSTRAP_PASSWORD: ${{ secrets.HR_BOOTSTRAP_PASSWORD }}
 
     steps:
       - name: Check out repository
@@ -143,6 +144,15 @@ jobs:
 
       - name: Apply database migrations
         run: npx --yes wrangler@4.168.0 d1 migrations apply DB --remote --config wrangler.jsonc
+
+      - name: Repair initial HR access once
+        shell: bash
+        run: |
+          set -euo pipefail
+          repair_file="$(mktemp)"
+          trap 'rm -f "$repair_file"' EXIT
+          node scripts/prepare-hr-access-repair.mjs > "$repair_file"
+          npx --yes wrangler@4.168.0 d1 execute DB --remote --config wrangler.jsonc --file "$repair_file"
 
       - name: Package the Pages Worker
         shell: bash
