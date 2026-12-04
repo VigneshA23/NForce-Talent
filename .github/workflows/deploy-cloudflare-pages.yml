@@ -27,6 +27,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
       FEEDBACK_FROM_ADDRESS: ${{ secrets.FEEDBACK_FROM_ADDRESS }}
+      HR_BOOTSTRAP_PASSWORD: ${{ secrets.HR_BOOTSTRAP_PASSWORD }}
 
     steps:
       - name: Check out repository
@@ -156,11 +157,9 @@ jobs:
 
           repair_dir="$(mktemp -d)"
           repair_file="$repair_dir/repair.sql"
-          password_file="$repair_dir/temporary-password"
           trap 'rm -rf "$repair_dir"' EXIT
-          HR_REPAIR_PASSWORD_FILE="$password_file" node scripts/prepare-hr-access-repair.mjs > "$repair_file"
+          node scripts/prepare-hr-access-repair.mjs > "$repair_file"
           npx --yes wrangler@4.168.0 d1 execute DB --remote --config wrangler.jsonc --file "$repair_file"
-          node scripts/send-hr-access-repair-email.mjs "$password_file"
           npx --yes wrangler@4.168.0 d1 execute DB --remote --config wrangler.jsonc --command "INSERT OR IGNORE INTO settings(key,value) VALUES('hr_access_repair_2026_12_04','complete')"
 
       - name: Package the Pages Worker

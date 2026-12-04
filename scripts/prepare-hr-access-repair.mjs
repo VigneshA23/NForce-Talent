@@ -1,10 +1,9 @@
 import {createHash, randomBytes, webcrypto} from 'node:crypto';
-import {writeFileSync} from 'node:fs';
 
-const passwordFile = process.env.HR_REPAIR_PASSWORD_FILE;
-if (!passwordFile) throw new Error('HR_REPAIR_PASSWORD_FILE is required.');
-const password = `${randomBytes(18).toString('base64url')}Aa1!`;
-writeFileSync(passwordFile, password, {encoding: 'utf8', mode: 0o600});
+const password = process.env.HR_BOOTSTRAP_PASSWORD;
+if (!password || [...password].length < 8 || [...password].length > 128) {
+  throw new Error('HR_BOOTSTRAP_PASSWORD must contain 8–128 characters.');
+}
 
 const iterations = 310000;
 const salt = randomBytes(16);
