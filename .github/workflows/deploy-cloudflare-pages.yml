@@ -145,22 +145,27 @@ jobs:
       - name: Apply database migrations
         run: npx --yes wrangler@4.168.0 d1 migrations apply DB --remote --config wrangler.jsonc
 
-      - name: Repair initial HR access once
+      - name: Rotate initial HR access once
         shell: bash
         run: |
           set -euo pipefail
-          repair_status="$(npx --yes wrangler@4.168.0 d1 execute DB --remote --config wrangler.jsonc --command "SELECT value FROM settings WHERE key='hr_access_repair_2026_12_04'" --json)"
+          rotation_marker="hr_access_repair_2026_12_07"
+          repair_status="$(npx --yes wrangler@4.168.0 d1 execute DB --remote --config wrangler.jsonc --command "SELECT value FROM settings WHERE key='$rotation_marker'" --json)"
           if jq -e '.[0].results | length > 0' <<<"$repair_status" >/dev/null; then
-            echo "Initial HR access repair is already complete."
+            echo "Initial HR access rotation is already complete."
             exit 0
           fi
 
           repair_dir="$(mktemp -d)"
           repair_file="$repair_dir/repair.sql"
           trap 'rm -rf "$repair_dir"' EXIT
+
+          # The repair generator is guarded by its original marker. Remove it
+          # only inside this new one-time rotation, then restore both markers.
+          npx --yes wrangler@4.168.0 d1 execute DB --remote --config wrangler.jsonc --command "DELETE FROM settings WHERE key='hr_access_repair_2026_12_04'"
           node scripts/prepare-hr-access-repair.mjs > "$repair_file"
           npx --yes wrangler@4.168.0 d1 execute DB --remote --config wrangler.jsonc --file "$repair_file"
-          npx --yes wrangler@4.168.0 d1 execute DB --remote --config wrangler.jsonc --command "INSERT OR IGNORE INTO settings(key,value) VALUES('hr_access_repair_2026_12_04','complete')"
+          npx --yes wrangler@4.168.0 d1 execute DB --remote --config wrangler.jsonc --command "INSERT OR REPLACE INTO settings(key,value) VALUES('hr_access_repair_2026_12_04','complete'),('$rotation_marker','complete')"
 
       - name: Package the Pages Worker
         shell: bash
