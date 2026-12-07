@@ -31,8 +31,8 @@ export async function verifyPassword(password:string,stored:string){
   if(parts.length===5&&parts[0]==='pbkdf2'&&parts[1]==='sha256'){
    const iterations=Number(parts[2]);
    if(!Number.isSafeInteger(iterations)||iterations<100000||iterations>1000000)return false;
-   const actual=Buffer.from(await derivePbkdf2(password,parts[3],iterations));
-   const expected=Buffer.from(parts[4],'hex');
+   const actual=await derivePbkdf2(password,parts[3],iterations);
+   const expected=unhex(parts[4]);
    return safeEqual(actual,expected);
   }
   if(parts.length===6&&parts.slice(0,4).join(':')==='scrypt:16384:8:5'){
