@@ -24,5 +24,5 @@ export default function LoginForm({identity,signInPath,onSignedIn}:Props){
  <button className={`btn primary auth-submit ${success?'signed-in':''}`} type="submit" disabled={busy||checking||success} aria-busy={busy&&!success}>{success?<><Check size={19}/>Signed in</>:busy?<><LoaderCircle className="spin" size={18}/>{mode==='login'?'Signing in…':'Saving securely…'}</>:<>{mode==='login'?'Sign in':mode==='setup'?'Set new password':'Reset password'}<ArrowRight size={18}/></>}</button>
  {mode!=='login'&&mode!=='setup'&&<button type="button" className="auth-back" onClick={()=>changeMode('login')} disabled={busy}><ArrowLeft size={15}/>Back to sign in</button>}
  </form>
-<div className="auth-help"><b>Need help signing in?</b><p>{mode==='recover'?'Lost your recovery code? Ask your HR Administrator for a reset link.':'Contact your HR team for account support.'}</p><span className="protected-access"><ShieldCheck size={16}/>Protected internal access.</span></div></section>;
+<div className="auth-help"><b>Need help signing in?</b><p>{mode==='recover'?'Lost your recovery code? Ask your Super Admin for a reset link.':'Contact your HR team for account support.'}</p><span className="protected-access"><ShieldCheck size={16}/>Protected internal access.</span></div></section>;
 }

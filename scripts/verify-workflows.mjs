@@ -11,7 +11,7 @@ writeFileSync(resolve(out,'portal-auth.mjs'),'export const portalAccount=async()
 writeFileSync(resolve(out,'brevo.mjs'),"export const feedbackEmailState=()=>({providerConfigured:true,publicFormConfigured:false,deliveryEnabled:false,senderAddress:'sender@example.com'});export const sendPortalAccessEmail=async message=>{if(globalThis.__failAccessEmail)throw new Error('Email provider unavailable');globalThis.__sentAccess=message;return {messageId:'test-message'}};");
 compile('lib/passwords.ts','passwords.mjs');
 compile('lib/workspace.ts','workspace.mjs',[["'./portal-auth'","'./portal-auth.mjs'"],["import { env } from 'cloudflare:workers';","const env=globalThis.__testEnv;"],["import { getChatGPTUser } from '@/app/chatgpt-auth';","const getChatGPTUser=async()=>globalThis.__testIdentity;"]]);
-compile('lib/seed.ts','seed.mjs');compile('app/api/workspace/route.ts','route.mjs',[["'@/lib/workspace'","'./workspace.mjs'"],["'@/lib/seed'","'./seed.mjs'"],["'@/lib/brevo'","'./brevo.mjs'"],["'@/lib/passwords'","'./passwords.mjs'"]]);
+compile('lib/feedback-token.ts','feedback-token.mjs',[["import {env} from 'cloudflare:workers';",'const env=globalThis.__testEnv;'],["'./passwords'","'./passwords.mjs'"]]);compile('app/api/feedback/route.ts','feedback-route.mjs',[["'@/lib/workspace'","'./workspace.mjs'"],["'@/lib/feedback-token'","'./feedback-token.mjs'"]]);compile('lib/seed.ts','seed.mjs');compile('app/api/workspace/route.ts','route.mjs',[["'@/lib/workspace'","'./workspace.mjs'"],["'@/lib/seed'","'./seed.mjs'"],["'@/lib/brevo'","'./brevo.mjs'"],["'@/lib/passwords'","'./passwords.mjs'"]]);
 const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON');for(const file of readdirSync(resolve(root,'drizzle')).filter(x=>x.endsWith('.sql')).sort())sqlite.exec(readFileSync(resolve(root,'drizzle',file),'utf8'));
 sqlite.exec("DELETE FROM portal_credentials WHERE member_id='initial-hr-account';DELETE FROM members WHERE id='initial-hr-account'");
 function prepared(sql,params=[]){return {sql,params,bind(...p){return prepared(sql,p)},async first(){return sqlite.prepare(sql).get(...params)??null},async all(){return {results:sqlite.prepare(sql).all(...params)}},async run(){const r=sqlite.prepare(sql).run(...params);return {success:true,meta:{changes:Number(r.changes)}}}}}
@@ -36,6 +36,68 @@ const assessment={readiness:'Ready with preparation',strengths:'Explains APIs cl
 const hrFeedback={summary:'Clear technical discussion with a focused follow-up.',strengths:'API communication',improvements:'SQL tuning examples',nextStep:'Review query plans before client round',overall:'Positive'};assert.equal((await post({action:'hrFeedback',id:interviewId,feedback:hrFeedback})).status,200);assert.equal(JSON.parse(sqlite.prepare('SELECT hr_feedback FROM interviews WHERE id=?').get(interviewId).hr_feedback).overall,'Positive');
 globalThis.__testIdentity={userId:'employee-auth',email:'employee@example.com',fullName:'Test Employee'};assert.equal((await GET()).status,403);assert.equal((await post({action:'hrFeedback',id:interviewId,feedback:hrFeedback})).status,403);
 globalThis.__testIdentity={userId:'owner',email:'owner@example.com',fullName:'Workspace Owner'};await post({action:'release',id:interviewId});snap=await(await GET()).json();assert.equal(JSON.parse(snap.interviews.find(i=>i.id===interviewId).assessment).problemSolving,null);assert.equal(snap.applications.find(a=>a.id===applicationId).client_result,'Pending');console.log('PASS schedule editing, HR-only notes, internal assessment release and independent client outcome');
+{
+const asOwner=()=>{globalThis.__testIdentity={userId:'owner',email:'owner@example.com',fullName:'Workspace Owner'}},asAdmin=()=>{globalThis.__testIdentity={userId:'admin-auth',email:'admin@example.com'}};
+const adminMemberId=sqlite.prepare("SELECT id FROM members WHERE lower(email)='admin@example.com'").get().id;
+const qa={topics:'APIs and SQL',questions:[{question:'Explain indexing',answer:'Covered b-tree basics'},{question:'Describe a join',answer:'Inner versus left join'}],strengths:'Clear explanations',improvements:'More depth on tuning',performance:'Good',result:'Next round',notes:''};
+const roundAssessment={readiness:'Ready with preparation',strengths:'Structured answers',gaps:'Tuning depth',recommendation:'Practise query plans',technical:4,communication:3,problemSolving:null};
+const schedule=async(appId,name)=>{const r=await post({action:'interview',applicationId:appId,kind:'Client',round:name,start:'2026-10-21T14:00:00.000Z',end:'2026-10-21T15:00:00.000Z',timezone:'America/New_York',interviewerName:'Client panel',meetingUrl:''});assert.equal(r.status,200);return r.data.id};
+const revision=(iid,kind)=>sqlite.prepare('SELECT actor_id FROM feedback_revisions WHERE interview_id=? AND kind=? ORDER BY created_at DESC').get(iid,kind);
+const row=iid=>sqlite.prepare('SELECT * FROM interviews WHERE id=?').get(iid);
+asOwner();
+const ext=await post({action:'person',name:'External Candidate',email:'external-candidate@example.com',kind:'External',title:'Engineer',skills:'Java',location:'Remote',availability:'Available',project:''});assert.equal(ext.status,200);const externalId=ext.data.id;
+const extApp=await post({action:'application',personId:externalId,requirementId:'demo-r1'});assert.equal(extApp.status,200);
+for(const [label,appId] of [['Internal',applicationId],['External',extApp.data.id]]){
+ for(const actor of ['owner','admin']){
+  actor==='owner'?asOwner():asAdmin();
+  const iid=await schedule(appId,`${label} round by ${actor}`);
+  assert.equal(row(iid).round_result,'Pending');
+  assert.equal((await post({action:'roundResult',id:iid,result:'Pass'})).status,400);assert.equal(row(iid).round_result,'Pending');
+  const early=await post({action:'feedback',id:iid,feedback:qa});assert.equal(early.status,400);assert.match(early.data.error,/questions & answers/i);assert.doesNotMatch(early.data.error,/reflection/i);assert.equal((await post({action:'assessment',id:iid,assessment:roundAssessment})).status,400);
+  assert.equal((await post({action:'attendance',id:iid,attendance:'Completed'})).status,200);
+  assert.equal((await post({action:'feedback',id:iid,feedback:qa})).status,200);
+  assert.equal(JSON.parse(row(iid).employee_feedback).questions.length,2);assert.equal(revision(iid,'employee').actor_id,actor==='owner'?'owner':adminMemberId);
+  assert.equal((await post({action:'feedback',id:iid,feedback:qa})).status,400);
+  assert.equal((await post({action:'assessment',id:iid,assessment:roundAssessment})).status,200);
+  assert.equal(JSON.parse(row(iid).assessment).readiness,'Ready with preparation');assert.equal(revision(iid,'assessment').actor_id,actor==='owner'?'owner':adminMemberId);
+  assert.equal((await post({action:'assessment',id:iid,assessment:roundAssessment})).status,400);
+  assert.equal((await post({action:'roundResult',id:iid,result:'Maybe'})).status,400);
+  for(const result of ['Pass','Fail','Hold','Pending']){assert.equal((await post({action:'roundResult',id:iid,result})).status,200);assert.equal(row(iid).round_result,result)}
+  assert.equal((await post({action:'roundResult',id:iid,result:'Pass'})).status,200);
+  assert.equal((await post({action:'attendance',id:iid,attendance:'Cancelled'})).status,200);assert.equal(row(iid).round_result,'Pending');assert.ok(row(iid).employee_feedback&&row(iid).assessment);assert.ok(sqlite.prepare("SELECT id FROM activity WHERE entity_id=? AND action LIKE 'Reset round result to Pending%'").get(iid));assert.equal((await post({action:'roundResult',id:iid,result:'Pass'})).status,400);assert.equal((await post({action:'attendance',id:iid,attendance:'Completed'})).status,200);assert.equal(row(iid).round_result,'Pending');
+  assert.equal((await post({action:'attendance',id:iid,attendance:'Cancelled'})).status,200);p=await post({action:'release',id:iid});assert.equal(p.status,400);assert.match(p.data.error,/completed interview/);assert.equal(row(iid).released,0);assert.equal((await post({action:'attendance',id:iid,attendance:'Completed'})).status,200);assert.equal((await post({action:'release',id:iid})).status,200);assert.equal(row(iid).released,1);
+  snap=await(await (async()=>GET())()).json();assert.equal(snap.applications.find(a=>a.id===appId).client_result,'Pending');
+  assert.ok(snap.feedback_revisions.some(r=>r.interview_id===iid&&r.kind==='employee'&&!('body' in r)));
+ }
+}
+globalThis.__testIdentity={userId:'employee-auth',email:'employee@example.com',fullName:'Test Employee'};assert.equal((await post({action:'roundResult',id:interviewId,result:'Pass'})).status,403);assert.equal((await post({action:'feedback',id:interviewId,feedback:qa})).status,403);
+asOwner();assert.equal((await post({action:'personDelete',id:externalId})).status,200);
+console.log('PASS HR and Admin record Q&A, assessment and round result for internal and external candidates; round result defaults to Pending and is Completed-only');
+}
+{
+ globalThis.__testIdentity={userId:'owner',email:'owner@example.com',fullName:'Workspace Owner'};globalThis.__testEnv.FEEDBACK_TOKEN_SECRET='workflow-test-feedback-secret-0123456789';
+ const {createFeedbackToken,feedbackTokenHash}=await import(pathToFileURL(resolve(out,'feedback-token.mjs')).href),feedbackRoute=await import(pathToFileURL(resolve(out,'feedback-route.mjs')).href);
+ const publicGet=async token=>{const r=await feedbackRoute.GET(new Request(`https://talent.test/api/feedback?token=${encodeURIComponent(token)}`));return {status:r.status,data:await r.json()}};
+ const publicPost=async token=>{const r=await feedbackRoute.POST(new Request('https://talent.test/api/feedback',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://talent.test'},body:JSON.stringify({token,topics:'APIs',questions:[{question:'Explain indexing',answer:'Covered'}],strengths:'Clear',improvements:'Depth',performance:'Good',result:'Next round',notes:''})}));return {status:r.status,data:await r.json()}};
+ const made=await post({action:'interview',applicationId,kind:'Client',round:'Public feedback guard',start:'2026-10-22T14:00:00.000Z',end:'2026-10-22T15:00:00.000Z',timezone:'America/New_York',interviewerName:'Client panel',meetingUrl:''});assert.equal(made.status,200);const fid=made.data.id;
+ assert.equal((await post({action:'attendance',id:fid,attendance:'Completed'})).status,200);
+ const requestId='public-feedback-guard-request',now=Date.now(),secureToken=await createFeedbackToken(requestId);
+ sqlite.prepare("INSERT INTO feedback_requests(id,interview_id,token_hash,status,scheduled_at,sent_at,last_sent_at,expires_at,reminder_count,created_by,created_at) VALUES(?,?,?,'Sent',?,?,?,?,0,'automation',?)").run(requestId,fid,feedbackTokenHash(secureToken),now,now,now,now+7*86400000,now);
+ const frow=()=>sqlite.prepare('SELECT f.status,f.opened_at,f.submitted_at,i.employee_feedback FROM feedback_requests f JOIN interviews i ON i.id=f.interview_id WHERE f.id=?').get(requestId);
+ for(const status of ['Cancelled','Candidate no-show','Rescheduled']){
+  assert.equal((await post({action:'attendance',id:fid,attendance:status})).status,200);
+  const g=await publicGet(secureToken);assert.equal(g.status,400);assert.match(g.data.error,/not currently open/);
+  const s=await publicPost(secureToken);assert.equal(s.status,400);assert.match(s.data.error,/not currently open/);
+  assert.equal(frow().employee_feedback,null);assert.equal(frow().opened_at,null);assert.equal(frow().submitted_at,null);assert.equal(frow().status,'Sent');
+ }
+ assert.equal((await post({action:'attendance',id:fid,attendance:'Completed'})).status,200);
+ const ok=await publicGet(secureToken);assert.equal(ok.status,200);assert.equal(ok.data.status,'Open');
+ assert.equal((await publicPost(secureToken)).status,200);assert.ok(frow().employee_feedback);assert.equal(frow().status,'Submitted');
+ assert.equal((await publicPost(secureToken)).status,400);
+ assert.equal(sqlite.prepare("SELECT actor_id FROM feedback_revisions WHERE interview_id=? AND kind='employee'").get(fid).actor_id,'secure-feedback-form');
+ assert.equal((await post({action:'interviewDelete',id:fid})).status,200);
+ console.log('PASS public feedback form is open only while the interview is Completed; an already-issued token is blocked after Cancelled, Rescheduled or No-show and works again once Completed');
+}
 globalThis.__testIdentity={userId:'owner',email:'owner@example.com'};
 assert.equal((await post({action:'memberUpdate',id:'owner',role:'employee',active:true})).status,400);
 assert.equal((await post({action:'member',name:'Duplicate',email:'employee@example.com',role:'recruiter'})).status,400);

@@ -2,11 +2,11 @@
 
 ## Purpose
 
-People & Access is the HR Administrator security workspace. It manages portal sign-in accounts without mixing them with Talent profiles.
+People & Access is the Super Admin security workspace. It manages portal sign-in accounts without mixing them with Talent profiles.
 
 ## Current account policy
 
-- HR Administrator: manages accounts and security and can work across all operational records.
+- Super Admin (stored as the `hr` role): manages accounts and security and can work across all operational records.
 - Administrator: manages requirements, talent, interviews, follow-ups, feedback, and reports, but cannot manage account access.
 - New Recruiter and Employee portal accounts are not created. Existing limited-role accounts remain visible as legacy records so they can be reviewed or migrated without losing history.
 - Internal interviewers are assigned to individual interviews rather than receiving a permanent role.

@@ -7,7 +7,7 @@ import {feedbackEmailState,sendPortalAccessEmail} from '@/lib/brevo';
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
 const reply=(body:unknown,status=200,cookie?:string)=>Response.json(body,{status,headers:{...headers,...(cookie?{'Set-Cookie':cookie}:{})}});
-const invalid=()=>reply({error:'Unable to sign in. Check your details or contact your HR Administrator.'},401);
+const invalid=()=>reply({error:'Unable to sign in. Check your details or contact your Super Admin.'},401);
 // Work is performed for incorrect passwords and nonmatching emails too.
 const dummy='scrypt:16384:8:5:00000000000000000000000000000000:'+('00'.repeat(32));
 export async function GET(){
@@ -38,7 +38,7 @@ export async function POST(request:Request){try{
    if(owner?.value!==m.id||m.role!=='hr'||exists)return reply({error:'Access denied.'},403);
   }else{
    actor=await session();if(actor.role!=='hr')return reply({error:'Access denied.'},403);
-   target=await d.prepare("SELECT * FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(typeof b.memberId==='string'?b.memberId:'').first<any>();if(!target)return reply({error:'Select an active HR Administrator or Administrator.'},400);
+   target=await d.prepare("SELECT * FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(typeof b.memberId==='string'?b.memberId:'').first<any>();if(!target)return reply({error:'Select an active Super Admin or Administrator.'},400);
    if(!feedbackEmailState().providerConfigured)return reply({error:'Account email delivery is not configured. Ask the system administrator to connect the approved company sender.'},400);
   }
   const temporaryPassword=secretToken().slice(0,24),passwordHash=await hashPassword(temporaryPassword),recoveryHash=digest(secretToken());
@@ -62,7 +62,7 @@ export async function POST(request:Request){try{
  }
  if(b.action==='issueReset'){
   const actor=await session();if(actor.role!=='hr')return reply({error:'Access denied.'},403);
-  const target=typeof b.memberId==='string'?await d.prepare("SELECT id FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(b.memberId).first<{id:string}>():null;if(!target)return reply({error:'Select an active HR Administrator or Administrator.'},400);
+  const target=typeof b.memberId==='string'?await d.prepare("SELECT id FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(b.memberId).first<{id:string}>():null;if(!target)return reply({error:'Select an active Super Admin or Administrator.'},400);
   const token=secretToken();await d.batch([d.prepare('DELETE FROM password_resets WHERE member_id=? OR expires_at<?').bind(target.id,now),d.prepare('INSERT INTO password_resets(token_hash,member_id,expires_at) VALUES(?,?,?)').bind(digest(token),target.id,now+900000),event(actor,'Issued password reset link',target.id)]);return reply({token,expiresIn:900});
  }
  const c=await d.prepare('SELECT * FROM portal_credentials WHERE member_id=?').bind(m.id).first<any>();
@@ -99,4 +99,4 @@ export async function POST(request:Request){try{
  await d.batch([d.prepare('DELETE FROM portal_sessions WHERE member_id=?').bind(m.id),d.prepare('DELETE FROM password_resets WHERE member_id=?').bind(m.id),d.prepare('DELETE FROM auth_limits WHERE key=?').bind(key),event(m,b.action==='setup'?'Created portal password':'Reset portal password',m.id)]);
  // Require a fresh login after setup; recovery secret is displayed once and is never logged.
  return reply({ok:true,recoveryCode},200,sessionCookie(''));
- }catch(e){const msg=e instanceof Error?e.message:'';if(msg.startsWith('Use 8')||msg.startsWith('Choose a less'))return reply({error:msg},400);return reply({error:'Unable to complete sign-in. Please try again or contact your HR Administrator.'},400)}}
+ }catch(e){const msg=e instanceof Error?e.message:'';if(msg.startsWith('Use 8')||msg.startsWith('Choose a less'))return reply({error:msg},400);return reply({error:'Unable to complete sign-in. Please try again or contact your Super Admin.'},400)}}
