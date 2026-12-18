@@ -6,7 +6,7 @@ export function validatePassword(value:unknown):asserts value is string{
  const compact=value.toLowerCase().replace(/[^a-z0-9]/g,'');
  if(common.some(w=>new RegExp('^'+w+'[0-9]*$').test(compact))||new Set(value).size<5)throw new Error('Choose a less predictable passphrase.');
 }
-const PBKDF2_ITERATIONS=310000;
+const PBKDF2_ITERATIONS=100000;
 const hex=(bytes:Uint8Array)=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 const unhex=(value:string)=>new Uint8Array(value.match(/.{1,2}/g)?.map(byte=>Number.parseInt(byte,16))||[]);
 const safeEqual=(actual:Uint8Array,expected:Uint8Array)=>{
