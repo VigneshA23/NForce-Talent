@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Follow-ups is the HR/Admin action center for work that must happen after an interview, requirement update, talent conversation, or client decision. It replaces disconnected reminders with a permanent, searchable record containing one owner, one due date, and the business context needed to act.
+Follow-ups is the Super Admin and HR Admin action center for work that must happen after an interview, requirement update, talent conversation, or client decision. It replaces disconnected reminders with a permanent, searchable record containing one owner, one due date, and the business context needed to act.
 
 ## Included workflows
 
@@ -16,8 +16,8 @@ Follow-ups is the HR/Admin action center for work that must happen after an inte
 
 ## Access
 
-- HR Administrator and Administrator can create, edit, complete, and reopen follow-ups.
-- Other authenticated roles may only see the follow-ups returned by their existing access rules.
+- Super Admin and HR Admin can create, edit, complete, and reopen follow-ups.
+- Legacy role values have no access.
 - All writes are validated again on the server; UI visibility is not treated as authorization.
 
 ## Data and history

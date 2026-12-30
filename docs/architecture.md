@@ -2,24 +2,35 @@
 
 ## Product decisions
 
-Four account roles: Admin, HR Administrator, Recruiter, Employee. Internal interviewer permissions come from an interview assignment. External client interviewers have no accounts. Current hosting is Sites/Workers with D1. Later target may be AWS hosting with RDS PostgreSQL or Neon PostgreSQL. Keep React and TypeScript throughout.
+## Account roles
+
+NForce Talent has exactly two business-facing roles:
+
+| Business role | Stored value |
+|---|---|
+| Super Admin | `hr` |
+| HR Admin | `admin` |
+
+`employee` and `recruiter` are legacy internal role values, kept only where existing data and migration compatibility require them. They cannot sign in and cannot be selected or assigned in People & Access.
+
+Internal interviewer permissions come from an interview assignment. External client interviewers have no accounts. Current hosting is Sites/Workers with D1. Later target may be AWS hosting with RDS PostgreSQL or Neon PostgreSQL. Keep React and TypeScript throughout.
 
 ## First vertical slice
 
-Create requirement and versioned JD; add internal/external person; link application; record external resume submission; schedule client or internal practice interview; confirm attendance; employee records debrief; assigned assessor submits an internal assessment; recruiter releases constructive assessment; recruiter records sourced client decision; action history retains actor and timestamp.
+Create requirement and versioned JD; add internal/external person; link application; record external resume submission; schedule internal (NForce One) or external (client) interview; confirm attendance; the candidate (through a secure email link) or a portal user records the debrief; a Super Admin or HR Admin submits an internal assessment, may release constructive feedback, records each round result, schedules the next round and records the sourced client decision; action history retains actor and timestamp.
 
 Submissions in this slice record externally sent resume filenames. They are not yet uploaded resume versions. Official placement, offer and headcount transactions are not implemented. They must not be inferred from client selection counts.
 
 ## Data and security
 
-D1 tables and keys are declared in db/schema.ts. Drizzle migrations own schema changes. Person/requirement applications and JD versions have unique indexes. Feedback submissions use a conditional single update to avoid an ordinary duplicate submission, with immutable feedback revision records. The owner-private workspace is the initial access boundary. No user-controlled role is accepted on business write requests. Employee and recruiter responses are filtered on the server. Closed and deactivated histories require further controls before production rollout.
+D1 tables and keys are declared in db/schema.ts. Drizzle migrations own schema changes. Person/requirement applications and JD versions have unique indexes. Feedback submissions use a conditional single update to avoid an ordinary duplicate submission, with immutable feedback revision records. The owner-private workspace is the initial access boundary. No user-controlled role is accepted on business write requests. Only `hr` and `admin` accounts receive workspace data; the server rejects legacy role values. Closed and deactivated histories require further controls before production rollout.
 
 ## Next increments
 
 1. Review desktop/mobile UI with the business owner and run browser accessibility/interaction QA.
 2. Confirm company GitHub destination and controlled staff identity workflow.
 3. Versioned private document uploads with quarantine/scanning and object-level download authorization.
-4. Persistent mail outbox and next-day employee debrief request using approved Brevo sender; configure a supported unattended scheduler, retries, cancellation checks and delivery state. No browser timer as scheduler.
+4. Persistent mail outbox and two-day employee debrief request using approved Brevo sender; configure a supported unattended scheduler, retries, cancellation checks and delivery state. No browser timer as scheduler.
 5. Administrative amendment, reassignment and deactivation workflows; protect the last active HR account.
 6. Project/availability history, offers, transactional seat placements, retention and restoration.
 7. Validated spreadsheet import and historical cohort reporting with explicit effective-time semantics.
@@ -60,11 +71,11 @@ Remember me is unchecked by default. Without it, the browser receives a session 
 
 The user requested a specific HR application login. A one-time D1 data migration provisions `hr@nforceone.com` with an independently salted scrypt hash of the supplied temporary password. It starts a 24-hour expiry when applied. It does not create a mailbox, send email, overwrite an existing credential, grant Site sharing, or publish the Site publicly. Plaintext initial credentials are excluded from tracked source. Test tooling can receive the initial test password through `HR_INITIAL_TEST_PASSWORD` without embedding it in test code.
 
-Portal account email and hosted access identity are now distinct. Private Site access is still required upstream. The login verifies an active portal member's supplied email/password; its session is bound to both that member and the current verified hosting visitor ID. Workspace authorization resolves the member from that session, not from the visitor's hosting email. Thus the owner can sign out and test each of the four portal roles using separate provisioned credentials without weakening the private Site boundary. Other employees still need explicit Site access for rollout.
+Portal account email and hosted access identity are now distinct. Private Site access is still required upstream. The login verifies an active portal member's supplied email/password; its session is bound to both that member and the current verified hosting visitor ID. Workspace authorization resolves the member from that session, not from the visitor's hosting email. Thus the owner can sign out and test both portal roles using separate provisioned credentials without weakening the private Site boundary. Other employees still need explicit Site access for rollout.
 
-HR lands on People & access. It provides role counts, user search and role filters, password readiness, account creation, temporary password issuance, and active/role/profile controls. Employee accounts require an internal employee profile. Self-demotion/deactivation is blocked. Active HR count protection is enforced in the same SQL update as role changes, and access changes revoke affected sessions. The user table never receives password hashes or recovery tokens. Creating a user leads to temporary-password provisioning; credential delivery remains manual until company transactional email is connected.
+Super Admins and HR Admins can open People & Access. It provides user search and role filters, password readiness, account creation, temporary password emails and account activation controls, limited for HR Admin as described in `docs/people-access-page.md` and enforced by `lib/access-policy.ts`. Self-demotion/deactivation is blocked. At least one active Super Admin is enforced in the same SQL update as role changes, and access changes revoke affected sessions. The user table never receives password hashes or recovery tokens. New accounts receive their temporary password by email, which requires the company sender to be configured.
 
-Validation covers the seeded HR temporary-password first login and forced change, independent portal email login, remembered sessions, role restrictions, duplicate addresses, internal-profile linking, and self-lockout protection. Browser visual verification remains pending because the supported browser skill is unavailable.
+Validation covers temporary-password first login and forced change, independent portal email login, remembered sessions, Super Admin and HR Admin permission boundaries, duplicate addresses and self-lockout protection.
 
 ### HR direct-login adjustment
 

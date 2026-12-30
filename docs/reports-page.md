@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Reports gives HR Administrators and Administrators a decision-ready view of client demand, talent movement, interviews, feedback completeness, official client decisions, and historical activity. It uses existing operational records instead of asking the team to maintain a second reporting spreadsheet.
+Reports gives Super Admins and HR Admins a decision-ready view of client demand, talent movement, interviews, feedback completeness, official client decisions, and historical activity. It uses existing operational records instead of asking the team to maintain a second reporting spreadsheet.
 
 ## Included capabilities
 
@@ -18,8 +18,8 @@ Reports gives HR Administrators and Administrators a decision-ready view of clie
 ## Reporting rules
 
 - A selection is counted only when an official client result is recorded as `Selected`.
-- Feedback completeness is based on a completed interview containing employee feedback, HR notes, or an internal assessment.
-- Employee feedback, HR notes, interviewer assessments, and client decisions remain separate records.
+- Feedback completeness uses the same rule as Needs Attention: Q&A, an assessment and a round result for interviews since the workflow go-live time, and the earlier narrower rule for older ones.
+- Employee feedback, HR notes, assessments, round results, and client decisions remain separate records.
 - CSV exports protect spreadsheet applications from formula injection.
 
 ## Verification
