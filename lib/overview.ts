@@ -7,8 +7,8 @@ export function realRecords<T extends Record<string,any>>(data:T):T{
  return {...data,people,requirements,applications,interviews,feedback_requests:(data.feedback_requests||[]).filter((r:Row)=>interviewIds.has(r.interview_id)),submissions:(data.submissions||[]).filter((s:Row)=>aids.has(s.application_id)),tasks:(data.tasks||[]).filter((t:Row)=>!t.id.startsWith('demo-')),activity:(data.activity||[]).filter((a:Row)=>!a.entity_id?.startsWith('demo-')&&a.entity_id!=='sample')};
 }
 // Interviews from before this moment keep the earlier Needs Attention rule, so history is not suddenly incomplete.
-// Set it to the actual release time when this ships.
-export const NEW_WORKFLOW_GO_LIVE_AT='2026-12-30T00:00:00+05:30';
+// This is the intended production release cutoff, in India time.
+export const NEW_WORKFLOW_GO_LIVE_AT='2026-12-31T00:02:02+05:30';
 // What still needs doing on an interview, for one data snapshot. Shared by Overview, Interviews and Reports.
 export function attentionChecker(data:Row){
  const byId=(rows:Row[]=[])=>new Map(rows.map(r=>[r.id,r]));
