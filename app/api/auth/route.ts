@@ -1,6 +1,7 @@
 import {cookies} from 'next/headers';
 import {getChatGPTUser} from '@/app/chatgpt-auth';
 import {platformMember,session,db,event} from '@/lib/workspace';
+import {canAdministerAccounts,canManageAccount} from '@/lib/access-policy';
 import {COOKIE,portalSession,createPortalSession,sessionCookie} from '@/lib/portal-auth';
 import {hashPassword,verifyPassword,validatePassword,secretToken,digest} from '@/lib/passwords';
 import {feedbackEmailState,sendPortalAccessEmail} from '@/lib/brevo';
@@ -37,8 +38,9 @@ export async function POST(request:Request){try{
    const exists=await d.prepare('SELECT member_id FROM portal_credentials WHERE member_id=?').bind(m.id).first();
    if(owner?.value!==m.id||m.role!=='hr'||exists)return reply({error:'Access denied.'},403);
   }else{
-   actor=await session();if(actor.role!=='hr')return reply({error:'Access denied.'},403);
-   target=await d.prepare("SELECT * FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(typeof b.memberId==='string'?b.memberId:'').first<any>();if(!target)return reply({error:'Select an active Super Admin or Administrator.'},400);
+   actor=await session();if(!canAdministerAccounts(actor))return reply({error:'Access denied.'},403);
+   target=await d.prepare("SELECT * FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(typeof b.memberId==='string'?b.memberId:'').first<any>();if(!target)return reply({error:'Select an active Super Admin or HR Admin.'},400);
+   if(!canManageAccount(actor,target))return reply({error:'Access denied.'},403);
    if(!feedbackEmailState().providerConfigured)return reply({error:'Account email delivery is not configured. Ask the system administrator to connect the approved company sender.'},400);
   }
   const temporaryPassword=secretToken().slice(0,24),passwordHash=await hashPassword(temporaryPassword),recoveryHash=digest(secretToken());
@@ -62,7 +64,7 @@ export async function POST(request:Request){try{
  }
  if(b.action==='issueReset'){
   const actor=await session();if(actor.role!=='hr')return reply({error:'Access denied.'},403);
-  const target=typeof b.memberId==='string'?await d.prepare("SELECT id FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(b.memberId).first<{id:string}>():null;if(!target)return reply({error:'Select an active Super Admin or Administrator.'},400);
+  const target=typeof b.memberId==='string'?await d.prepare("SELECT id FROM members WHERE id=? AND active=1 AND role IN ('hr','admin')").bind(b.memberId).first<{id:string}>():null;if(!target)return reply({error:'Select an active Super Admin or HR Admin.'},400);
   const token=secretToken();await d.batch([d.prepare('DELETE FROM password_resets WHERE member_id=? OR expires_at<?').bind(target.id,now),d.prepare('INSERT INTO password_resets(token_hash,member_id,expires_at) VALUES(?,?,?)').bind(digest(token),target.id,now+900000),event(actor,'Issued password reset link',target.id)]);return reply({token,expiresIn:900});
  }
  const c=await d.prepare('SELECT * FROM portal_credentials WHERE member_id=?').bind(m.id).first<any>();

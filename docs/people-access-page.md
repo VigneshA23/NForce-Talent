@@ -2,34 +2,37 @@
 
 ## Purpose
 
-People & Access is the Super Admin security workspace. It manages portal sign-in accounts without mixing them with Talent profiles.
+People & Access manages portal sign-in accounts without mixing them with Talent profiles. Super Admins and HR Admins can open it.
 
 ## Current account policy
 
-- Super Admin (stored as the `hr` role): manages accounts and security and can work across all operational records.
-- Administrator: manages requirements, talent, interviews, follow-ups, feedback, and reports, but cannot manage account access.
-- New Recruiter and Employee portal accounts are not created. Existing limited-role accounts remain visible as legacy records so they can be reviewed or migrated without losing history.
+There are exactly two business-facing roles: Super Admin (stored value `hr`) and HR Admin (stored value `admin`).
+
+- Super Admin (stored as the `hr` role): highest access; manages every portal account and all operational records.
+- HR Admin (stored as the `admin` role): all operational records, plus day-to-day administration of HR Admin accounts (create, disable, reactivate, email temporary access).
+- HR Admin cannot create, assign, change, disable or delete a Super Admin, change its own account, delete accounts or issue reset links. The API enforces this (`lib/access-policy.ts`).
+- `employee` and `recruiter` are legacy internal role values kept for existing data and migration compatibility. They cannot sign in, are not listed in People & Access and cannot be selected or assigned.
 - Internal interviewers are assigned to individual interviews rather than receiving a permanent role.
 - Employees and external candidates remain Talent profiles and do not require sign-in access.
 
 ## Included workflows
 
-- Create an Administrator or HR Administrator account.
+- Create an HR Admin account, or a Super Admin account when signed in as Super Admin.
 - Search and filter accounts by status and role.
 - See active, setup-pending, disabled, and legacy account totals.
 - Issue or reissue a one-time temporary password that expires after 24 hours.
 - Reset access for an established account.
-- Change a role, disable or reactivate an account, and immediately revoke existing sessions.
-- Preserve at least one active HR Administrator.
+- Change a role (Super Admin only), disable or reactivate an account, and immediately revoke existing sessions.
+- Preserve at least one active Super Admin.
 - Retain disabled and legacy accounts for audit history.
 
 ## Security rules
 
 - Account-management operations are authorized again by the server.
 - New-account creation accepts only `admin` or `hr` roles.
-- Temporary passwords are shown once and are not emailed automatically.
+- Temporary passwords are emailed to the account holder and are never returned by the account-management API.
 - Password and role changes revoke the affected user's active sessions.
-- HR Administrators cannot remove their own HR access; another HR Administrator must make that change.
+- Super Admins cannot remove their own access; another Super Admin must make that change.
 
 ## Verification
 
@@ -37,5 +40,5 @@ People & Access is the Super Admin security workspace. It manages portal sign-in
 - Production build
 - Account-creation role restrictions
 - Employee and legacy account isolation
-- HR-only access management and self-lockout protection
+- Super Admin and HR Admin permission boundaries, and self-lockout protection
 - Browser review of status filters, account creation, access management, and temporary-password flows

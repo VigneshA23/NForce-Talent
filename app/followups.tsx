@@ -7,7 +7,7 @@ type Row=Record<string,any>;
 type Data={member:Row;tasks:Row[];members:Row[];people:Row[];requirements:Row[];applications:Row[];interviews:Row[];emailConfigured:boolean};
 
 const INDIA_ZONE='Asia/Kolkata';
-const zoneLabel=(zone:string)=>({'Asia/Kolkata':'India Standard Time',UTC:'UTC'}[zone]||'India Standard Time');
+const zoneLabel=(zone:string)=>zone==='UTC'?'UTC':'';
 const fmt=(value:string,options:Intl.DateTimeFormatOptions,zone=INDIA_ZONE)=>new Date(value).toLocaleString('en-US',{...options,timeZone:zone});
 const initials=(name:string)=>name.split(' ').filter(Boolean).map(x=>x[0]).slice(0,2).join('').toUpperCase()||'?';
 const startOfToday=()=>{const d=new Date();d.setHours(0,0,0,0);return d.getTime()};

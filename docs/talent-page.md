@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Talent directory gives HR Administrators and Admins one durable record for every internal employee and external candidate. It replaces scattered employee profiles and spreadsheets with a searchable history of requirements, submissions, interviews, feedback, and official client outcomes.
+The Talent directory gives Super Admins and HR Admins one durable record for every internal employee and external candidate. It replaces scattered employee profiles and spreadsheets with a searchable history of requirements, submissions, interviews, feedback, and official client outcomes.
 
 ## Included workflows
 
@@ -18,7 +18,7 @@ The Talent directory gives HR Administrators and Admins one durable record for e
 
 ## Access
 
-Both `hr` and `admin` roles can view and manage the directory. An external candidate record never creates a portal account. Employee email feedback will be collected from the interview workflow rather than requiring employee portal access.
+Super Admin (`hr`) and HR Admin (`admin`) can view and manage the directory. An external candidate record never creates a portal account. Employee email feedback will be collected from the interview workflow rather than requiring employee portal access.
 
 ## Verification completed
 
